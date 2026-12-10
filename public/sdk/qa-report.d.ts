@@ -5,6 +5,8 @@ export interface QAKind {
   hint?: string;
   /** true 면 '재미있었다 / 그저 그렇다 / 지루했다' 정도를 고르게 함 */
   rated?: boolean;
+  /** true 면 글·종류·판 정보만 보냄(진행 상황·기기 정보·기록·사진 없음). 예: 일반 개선 제안 */
+  bodyOnly?: boolean;
 }
 
 export interface QAReportOptions {
@@ -43,6 +45,10 @@ export interface QAReportOptions {
   keepMs?: number;
   shotMaxEdge?: number;
   texts?: Record<string, unknown>;
+  /** 'choose' 면 화면 사진·최근 기록을 기본으로 빼 두고 체크로 고르게 한다 (기본 'auto': 사진 체크됨, 기록 항상) */
+  attach?: 'auto' | 'choose';
+  /** false 면 인터넷 실패 때 저장해 두지 않고 창에 오류를 보여 준다(입력 유지, 다시 누르기) */
+  queue?: boolean;
 }
 
 export interface QAReportApi {
@@ -51,7 +57,7 @@ export interface QAReportApi {
   note(kind: string, text: string): void;
   open(preset?: { kind?: string; message?: string; context?: Record<string, unknown> }): void;
   close(): void;
-  send(report: { kind: string; message?: string; rating?: 'good' | 'meh' | 'bad'; shot?: string; context?: Record<string, unknown> }): Promise<{ ok: true; id: number }>;
+  send(report: { kind: string; message?: string; rating?: 'good' | 'meh' | 'bad'; shot?: string; context?: Record<string, unknown>; bodyOnly?: boolean; trail?: boolean }): Promise<{ ok: true; id: number }>;
   getTrail(): Array<{ ago: number; kind: string; text: string; n: number }>;
   setButtonVisible(visible: boolean): void;
   version: string;

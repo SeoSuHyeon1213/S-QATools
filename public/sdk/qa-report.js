@@ -32,6 +32,12 @@
       micOn: '● 듣는 중… (다시 누르면 멈춤)',
       withShot: '화면 사진 같이 보내기',
       disclose: '함께 가는 것: 화면 사진 · 최근 3분 기록({n}개) · 기기 정보 · 게임 버전. 이름이나 연락처는 보내지 않아요.',
+      withLog: '최근 3분 플레이 기록 같이 보내기 ({n}개)',
+      discloseChoose: '함께 가는 것: 적은 글 · 게임 버전 · 지금 화면 정보(장면·진행 상황) · 기기 정보{extra}. 이름이나 연락처는 보내지 않아요.',
+      discloseShot: ' · 화면 사진',
+      discloseLog: ' · 최근 3분 기록',
+      discloseBodyOnly: '적은 글과 게임 버전만 보내요. 화면 사진·기록·기기 정보는 보내지 않아요.',
+      failed: '보내지 못했어요({e}). 적은 내용은 그대로 있으니 잠시 뒤 다시 눌러 주세요.',
       cancel: '취소',
       send: '보내기',
       sending: '보내는 중…',
@@ -57,6 +63,12 @@
       micOn: '● Listening… (tap to stop)',
       withShot: 'Include screenshot',
       disclose: 'Sent with this: screenshot · last 3 min log ({n} items) · device info · game version. No name or contact info.',
+      withLog: 'Include last 3 min play log ({n} items)',
+      discloseChoose: 'Sent with this: your text · game version · current screen info (scene, progress) · device info{extra}. No name or contact info.',
+      discloseShot: ' · screenshot',
+      discloseLog: ' · last 3 min log',
+      discloseBodyOnly: 'Only your text and the game version are sent. No screenshot, log or device info.',
+      failed: 'Could not send ({e}). Your text is kept — please try again in a moment.',
       cancel: 'Cancel',
       send: 'Send',
       sending: 'Sending…',
@@ -303,9 +315,14 @@
     }, Promise.resolve());
   }
 
-  /** 화면 없이 바로 보내기 (예: 게임이 스스로 감지한 문제) */
+  /**
+   * 화면 없이 바로 보내기 (예: 게임이 스스로 감지한 문제)
+   * r.bodyOnly: 글·종류·판 정보만 보냄(진행 상황·기기 정보·기록·사진 없음)
+   * r.trail === false: 최근 기록을 빼고 보냄
+   */
   function send(r) {
     if (!opts) return Promise.reject(new Error('QAReport.init() 을 먼저 불러 주세요'));
+    var bodyOnly = !!r.bodyOnly;
     var payload = {
       project: opts.project,
       kind: r.kind || 'other',
@@ -314,13 +331,14 @@
       version: opts.version,
       channel: opts.channel,
       platform: opts.platform,
-      context: Object.assign(contextInfo(), r.context || {}),
-      env: envInfo(),
-      trail: trailForSend(),
-      shot: r.shot || undefined,
+      context: bodyOnly ? undefined : Object.assign(contextInfo(), r.context || {}),
+      env: bodyOnly ? undefined : envInfo(),
+      trail: bodyOnly || r.trail === false ? undefined : trailForSend(),
+      shot: bodyOnly ? undefined : r.shot || undefined,
     };
     return post(payload).catch(function (e) {
-      if (e.network && enqueue(payload)) {
+      // queue: false 면 저장해 두지 않고 실패를 돌려준다(창에서 입력을 지키고 다시 누르게).
+      if (e.network && opts.queue !== false && enqueue(payload)) {
         e.queued = true;
       }
       throw e;
@@ -395,6 +413,7 @@
   }
 
   function render(shot, preset) {
+    var choose = opts.attach === 'choose';
     host = el('div', { 'data-qa-report': '' });
     stopBubbling(host);
     var rootEl = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
@@ -410,7 +429,9 @@
     var state = {
       kind: preset.kind || (hasRecentError() && kinds.some(function (k) { return k.id === 'bug'; }) ? 'bug' : null),
       rating: null,
-      withShot: !!shot,
+      // attach: 'choose' 면 사진·기록을 기본으로 빼 두고 플레이어가 고르게 한다.
+      withShot: !!shot && !choose,
+      withLog: !choose,
     };
 
     var msg = el('p', { class: 'msg', role: 'status' });
@@ -425,6 +446,12 @@
       rateRow.style.display = k && k.rated ? 'flex' : 'none';
       ta.placeholder = k && k.hint ? k.hint + ' — ' + t.placeholder : t.placeholder;
       Array.prototype.forEach.call(rateRow.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.id === state.rating)); });
+      var bodyOnly = !!(k && k.bodyOnly);
+      if (attachRow) attachRow.style.display = bodyOnly ? 'none' : '';
+      if (choose) {
+        disclose.textContent = bodyOnly ? t.discloseBodyOnly : t.discloseChoose.replace('{extra}',
+          (state.withShot ? t.discloseShot : '') + (state.withLog ? t.discloseLog : ''));
+      }
     }
 
     kinds.forEach(function (k) {
@@ -463,10 +490,19 @@
     var shotRow = null;
     if (shot) {
       var cb = el('input', { type: 'checkbox' });
-      cb.checked = true;
-      cb.addEventListener('change', function () { state.withShot = cb.checked; });
+      cb.checked = state.withShot;
+      cb.addEventListener('change', function () { state.withShot = cb.checked; sync(); });
       shotRow = el('div', { class: 'shot' }, [el('img', { src: shot, alt: '' }), el('label', null, [cb, document.createTextNode(t.withShot)])]);
     }
+    var logRow = null;
+    if (choose) {
+      var lcb = el('input', { type: 'checkbox' });
+      lcb.checked = state.withLog;
+      lcb.addEventListener('change', function () { state.withLog = lcb.checked; sync(); });
+      logRow = el('div', { class: 'shot' }, [el('label', null, [lcb, document.createTextNode(t.withLog.replace('{n}', String(log.length)))])]);
+    }
+    var attachRow = shotRow || logRow ? el('div', { style: 'display:grid;gap:6px' }, [shotRow, logRow]) : null;
+    var disclose = el('p', { class: 'note', text: t.disclose.replace('{n}', String(log.length)) });
 
     var goBtn = el('button', { class: 'go', type: 'button', text: t.send });
     var cancelBtn = el('button', { class: 'cancel', type: 'button', text: t.cancel, on: { click: close } });
@@ -478,7 +514,11 @@
       goBtn.disabled = true;
       goBtn.textContent = t.sending;
       msg.textContent = '';
-      send({ kind: state.kind, rating: state.rating, message: text, shot: state.withShot ? shot : null, context: preset.context })
+      var kindDef = kinds.filter(function (x) { return x.id === state.kind; })[0];
+      send({
+        kind: state.kind, rating: state.rating, message: text, shot: state.withShot ? shot : null, context: preset.context,
+        bodyOnly: !!(kindDef && kindDef.bodyOnly), trail: state.withLog,
+      })
         .then(function (res) {
           msg.className = 'msg ok';
           msg.textContent = t.sent.replace('{id}', res.id);
@@ -494,7 +534,8 @@
             return;
           }
           msg.className = 'msg';
-          msg.textContent = e.message;
+          msg.textContent = opts.queue === false ? t.failed.replace('{e}', e.message) : e.message;
+          note('qa', 'report failed: ' + e.message);
           goBtn.disabled = false;
           goBtn.textContent = t.send;
         });
@@ -503,8 +544,8 @@
     var box = el('div', { class: 'box', role: 'dialog', 'aria-modal': 'true', 'aria-label': t.title }, [
       el('h2', { text: t.title }),
       el('div', null, [el('div', { class: 'kinds' }, kindBtns), rateRow]),
-      el('div', { style: 'display:grid;gap:8px' }, [ta, mic || shotRow ? el('div', { class: 'row' }, [mic, shotRow]) : null]),
-      el('p', { class: 'note', text: t.disclose.replace('{n}', String(log.length)) }),
+      el('div', { style: 'display:grid;gap:8px' }, [ta, mic ? el('div', { class: 'row' }, [mic]) : null, attachRow]),
+      disclose,
       msg,
       el('div', { class: 'acts' }, [cancelBtn, goBtn]),
     ]);
